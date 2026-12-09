@@ -1,7 +1,5 @@
 # LOGIC FOUNDRY — 논리회로 작업대
 
-> 배포 단계 안내(2026-10-09): 로컬 검토 후 사용자의 공개 배포 승인을 받았습니다. 아래 LOCAL ONLY/NOT_RUN은 배포 전 검토 기록입니다. 승인 후 실제 공개 결과는 [통합 배포 검증](https://github.com/HyungminYoon1/web-lab/blob/main/docs/verification.md)의 최신 배포 절에서 따로 확인합니다.
-
 [실행](https://hyungminyoon1.github.io/logic-foundry/) · [WEB LAB](https://hyungminyoon1.github.io/web-lab/)
 
 게이트의 종류와 연결을 바꾸고, 입력 스위치와 진리표로 논리회로를 검증하는 작업대입니다.
