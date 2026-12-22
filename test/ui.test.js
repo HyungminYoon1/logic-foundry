@@ -23,7 +23,7 @@ for(const [,tag,id]of html.matchAll(/<(\w+)\b[^>]*\bid="([^"]+)"/g))nodes.set("#
 globalThis.document={activeElement:null,createElement:tag=>new NodeStub(tag),createElementNS:(_,tag)=>new NodeStub(tag),
   querySelector(selector){const [root,child]=selector.split(" "),node=nodes.get(root);assert.ok(node,"Missing HTML control: "+root);return child?node.querySelector(child):node;},
   modelContext:{registerTool(tool){tools.set(tool.name,tool);}}};
-globalThis.window={addEventListener(){}};
+globalThis.window={addEventListener(){},confirm:()=>true};
 const localData=new Map();
 globalThis.localStorage={getItem:key=>localData.get(key)??null,setItem:(key,value)=>localData.set(key,value),removeItem:key=>localData.delete(key)};
 await import("../dist/src/app.js");

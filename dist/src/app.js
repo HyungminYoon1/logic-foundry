@@ -4,6 +4,32 @@ import {FILE_BYTES,copyDraft,exportCircuit,importCircuit,recordCompletion} from 
 import {createHistory} from "./history.js";
 import {readState,writeState,eraseState} from "./storage.js";
 import {reportProgress,clearProgress} from "./progress.js";
+
+function confirmRemoval(message, remove) {
+  if (!window.HTMLDialogElement?.prototype.showModal) {
+    if (window.confirm(message)) remove();
+    return;
+  }
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-labelledby", "removal-question");
+  const question = document.createElement("p");
+  question.id = "removal-question";
+  question.textContent = message;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "취소";
+  cancel.autofocus = true;
+  cancel.onclick = () => dialog.close();
+  const accept = document.createElement("button");
+  accept.type = "button";
+  accept.textContent = "전체 삭제";
+  accept.onclick = () => { dialog.close(); remove(); };
+  dialog.append(question, cancel, accept);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.showModal();
+}
+
 const $=s=>document.querySelector(s),NS="http://www.w3.org/2000/svg";
 let mission="difference",circuit=initial(),selected="G1",inputs={A:0,B:1},hintCount=0,assisted=false;
 let importRequest=0;
@@ -63,7 +89,11 @@ function verifyMission(){
 }
 function commit(next,metadata={}){validate(next,mission);if(JSON.stringify(circuit)!==JSON.stringify(next)||Object.keys(metadata).length){history().push(snapshot());restore({...snapshot(),...metadata,circuit:next});}render();const state=summary();$("#status").textContent=state.passed+" / "+state.total+" 조합 통과";return state;}
 function updateGate(id,change){const next=structuredClone(circuit),gate=next.gates.find(g=>g.id===id);if(!gate)throw new TypeError("Unknown gate");Object.assign(gate,change);return commit(next);}
+function updateEraseButton() {
+  $("#eraseLocal").disabled = !knownDrafts.size && !solved.size && readState().ok;
+}
 function render(){
+  updateEraseButton();
   const m=missions[mission],live=evaluate(circuit,inputs,mission),rows=truthTable(circuit,mission),passed=rows.filter(r=>r.correct).length;
   $("#mission").replaceChildren(...missionKeys.map((key,i)=>el("option",String(i+1).padStart(2,"0")+" · "+missions[key].level+" · "+missions[key].name+(solved.has(key)?" ✓":""),{value:key})));$("#mission").value=mission;
   $("#missionName").textContent=m.name;$("#missionDescription").textContent=m.description;$("#missionIO").textContent=m.io;$("#score").textContent=passed+" / "+rows.length;
@@ -139,6 +169,7 @@ $("#saveLocal").addEventListener("click",()=>{
     stored.state.drafts[mission]=next;
     if(writeState(stored.state)){
       knownDrafts.set(mission,JSON.stringify(next));
+      updateEraseButton();
       $("#status").textContent="이 과제의 회로를 기기에 저장했습니다.";
       return;
     }
@@ -146,7 +177,23 @@ $("#saveLocal").addEventListener("click",()=>{
   $("#status").textContent="저장 불가 · 브라우저 저장 설정이나 저장 데이터를 확인하세요.";
 });
 $("#loadLocal").addEventListener("click",()=>{const stored=readState();if(!stored.ok){$("#status").textContent="저장 데이터를 읽을 수 없습니다.";return;}const saved=stored.state.drafts[mission];if(!saved){$("#status").textContent="이 과제의 저장 회로가 없습니다.";return;}install(mission,saved);knownDrafts.set(mission,JSON.stringify(saved));$("#status").textContent="저장 회로를 불러왔습니다.";});
-$("#eraseLocal").addEventListener("click",()=>{const erased=eraseState();if(erased){solved.clear();knownDrafts.clear();}const cleared=erased&&clearProgress();render();$("#status").textContent=erased&&cleared?"저장 회로·완료 기록·갤러리 요약을 삭제했습니다.":"삭제 미완료 · 브라우저 저장 설정을 확인하세요.";});
+$("#eraseLocal").addEventListener("click", () => {
+  const snapshot = readState();
+  const count = Object.keys(snapshot.state.drafts).length;
+  const wins = Object.keys(snapshot.state.achievements).length;
+  const message = snapshot.ok ? `저장 회로 ${count}개와 완료 기록 ${wins}개를 모두 지울까요?` : "읽을 수 없는 저장 회로와 기록을 삭제할까요?";
+  confirmRemoval(message, () => {
+    if (JSON.stringify(snapshot) !== JSON.stringify(readState())) {
+      $("#status").textContent = "기록이 바뀌어 삭제를 취소했습니다. 다시 확인하세요.";
+      return;
+    }
+    const erased = eraseState();
+    if (erased) { solved.clear(); knownDrafts.clear(); }
+    const cleared = erased && clearProgress();
+    render();
+    $("#status").textContent = erased && cleared ? "저장 회로·완료 기록·갤러리 요약을 삭제했습니다." : "삭제 미완료 · 브라우저 저장 설정을 확인하세요.";
+  });
+});
 $("#exportCircuit").addEventListener("click",()=>{const text=exportCircuit(mission,circuit),url=URL.createObjectURL(new Blob([text],{type:"application/json"})),a=el("a",undefined,{href:url,download:"logic-foundry-"+mission+".json"});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$("#status").textContent="회로 JSON을 내보냈습니다.";});
 $("#verify").addEventListener("click",verifyMission);
 $("#importCircuit").addEventListener("change",async e=>{

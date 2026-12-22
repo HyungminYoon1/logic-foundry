@@ -30,7 +30,7 @@ const primaryFlow=async(page,outDir) => {
   ok((await text('#status')).includes('가져오기 실패')&&(await text('#score'))===before,'invalid JSON import atomic');
   await page.evaluate(()=>{window.qaRemove=Storage.prototype.removeItem;Storage.prototype.removeItem=function(k){if(k==='logic-foundry-state-v1')throw Error('QA blocked');return window.qaRemove.call(this,k);};window.qaSummary=localStorage.getItem('web-lab-progress-v1');});
   try{
-    await page.locator('#eraseLocal').click();
+    await page.locator('#eraseLocal').click(); await page.locator("dialog[open] button").last().click();
     ok((await text('#status')).includes('삭제 미완료'),'blocked private erase reports failure');
     ok(await page.evaluate(()=>localStorage.getItem('web-lab-progress-v1')===window.qaSummary&&localStorage.getItem('logic-foundry-state-v1')!==null),'blocked erase preserves completion and aggregate');
   }finally{await page.evaluate(()=>{Storage.prototype.removeItem=window.qaRemove;delete window.qaRemove;delete window.qaSummary;});}
@@ -123,7 +123,7 @@ async function audit(page,outDir){
     localStorage.setItem('edge-peer-private','keep');
   },peer);
   
-  await page.locator('#eraseLocal').click();
+  await page.locator('#eraseLocal').click(); await page.locator("dialog[open] button").last().click();
   assert.equal(await page.evaluate(()=>localStorage.getItem('edge-peer-private')),'keep','own erase retains peer private key');
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('web-lab-progress-v1')).apps['echo-vault']),peer,'own erase retains peer aggregate');
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),privateKey),null,'own erase removes own private key');
