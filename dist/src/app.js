@@ -2,7 +2,7 @@ import {missions,TYPES,initial,example,evaluate,truthTable,testVectors,validate}
 import {expose,tool} from "./ui.js";
 import {FILE_BYTES,copyDraft,exportCircuit,importCircuit,recordCompletion} from "./records.js";
 import {createHistory} from "./history.js";
-import {readState,writeState,eraseState} from "./storage.js";
+import {STATE_KEY,readState,writeState,eraseState} from "./storage.js";
 import {reportProgress,clearProgress} from "./progress.js";
 
 function confirmRemoval(message, remove) {
@@ -89,16 +89,35 @@ function verifyMission(){
 }
 function commit(next,metadata={}){validate(next,mission);if(JSON.stringify(circuit)!==JSON.stringify(next)||Object.keys(metadata).length){history().push(snapshot());restore({...snapshot(),...metadata,circuit:next});}render();const state=summary();$("#status").textContent=state.passed+" / "+state.total+" 조합 통과";return state;}
 function updateGate(id,change){const next=structuredClone(circuit),gate=next.gates.find(g=>g.id===id);if(!gate)throw new TypeError("Unknown gate");Object.assign(gate,change);return commit(next);}
-function updateEraseButton() {
-  $("#eraseLocal").disabled = !knownDrafts.size && !solved.size && readState().ok;
+function renderCompletion() {
+  $("#mission").replaceChildren(...missionKeys.map((key,i)=>el("option",String(i+1).padStart(2,"0")+" · "+missions[key].level+" · "+missions[key].name+(solved.has(key)?" ✓":""),{value:key})));$("#mission").value=mission;
+  $("#progress").textContent="저장된 직접 해결 "+solved.size+" / "+missionKeys.length;
 }
+function updateEraseButton(stored = readState()) {
+  $("#eraseLocal").disabled = stored.ok && !Object.keys(stored.state.drafts).length &&
+    !Object.keys(stored.state.achievements).length;
+}
+function refreshCompletion(stored = readState()) {
+  updateEraseButton(stored);
+  if (!stored.ok) return;
+  // Keep each draft's baseline until the user explicitly loads that circuit.
+  const ids = Object.keys(stored.state.achievements);
+  if (ids.length === solved.size && ids.every(id => solved.has(id))) return;
+  solved.clear();
+  ids.forEach(id => solved.add(id));
+  renderCompletion();
+}
+window.addEventListener("storage", e => {
+  if (e.key === STATE_KEY || e.key === null) refreshCompletion();
+});
+window.addEventListener("focus", () => refreshCompletion());
+window.addEventListener("pageshow", () => refreshCompletion());
 function render(){
   updateEraseButton();
   const m=missions[mission],live=evaluate(circuit,inputs,mission),rows=truthTable(circuit,mission),passed=rows.filter(r=>r.correct).length;
-  $("#mission").replaceChildren(...missionKeys.map((key,i)=>el("option",String(i+1).padStart(2,"0")+" · "+missions[key].level+" · "+missions[key].name+(solved.has(key)?" ✓":""),{value:key})));$("#mission").value=mission;
+  renderCompletion();
   $("#missionName").textContent=m.name;$("#missionDescription").textContent=m.description;$("#missionIO").textContent=m.io;$("#score").textContent=passed+" / "+rows.length;
   $("#investigation").textContent=investigations[mission];
-  $("#progress").textContent="저장된 직접 해결 "+solved.size+" / "+missionKeys.length;
   $("#gateBudget").textContent=circuit.gates.length+" / "+m.gateLimit+"개 게이트 · 목표 ≤ "+m.targetGates+"개 · "+(assisted?"연습":"직접 도전");
   $("#undo").disabled=history().size===0;$("#undo").textContent="편집 되돌리기 ("+history().size+")";
   $("#nextMission").disabled=mission===missionKeys.at(-1);
@@ -176,7 +195,7 @@ $("#saveLocal").addEventListener("click",()=>{
   }
   $("#status").textContent="저장 불가 · 브라우저 저장 설정이나 저장 데이터를 확인하세요.";
 });
-$("#loadLocal").addEventListener("click",()=>{const stored=readState();if(!stored.ok){$("#status").textContent="저장 데이터를 읽을 수 없습니다.";return;}const saved=stored.state.drafts[mission];if(!saved){$("#status").textContent="이 과제의 저장 회로가 없습니다.";return;}install(mission,saved);knownDrafts.set(mission,JSON.stringify(saved));$("#status").textContent="저장 회로를 불러왔습니다.";});
+$("#loadLocal").addEventListener("click",()=>{const stored=readState();if(!stored.ok){$("#status").textContent="저장 데이터를 읽을 수 없습니다.";return;}refreshCompletion(stored);const saved=stored.state.drafts[mission];if(!saved){$("#status").textContent="이 과제의 저장 회로가 없습니다.";return;}install(mission,saved);knownDrafts.set(mission,JSON.stringify(saved));$("#status").textContent="저장 회로를 불러왔습니다.";});
 $("#eraseLocal").addEventListener("click", () => {
   const snapshot = readState();
   const count = Object.keys(snapshot.state.drafts).length;
