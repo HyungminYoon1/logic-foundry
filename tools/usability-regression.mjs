@@ -32,4 +32,13 @@ export const checks = {
       assert(contrast >= 4.5, id + " contrast " + contrast.toFixed(2));
     }
   },
+  async I12(page) {
+    const examples = page.locator("#vectorList button");
+    await examples.nth(1).press("Enter");
+    assert(await examples.nth(1).evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Shift+Tab");
+    assert(await examples.nth(0).evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Tab");
+    assert(await examples.nth(1).evaluate(el => el === document.activeElement));
+  },
 };

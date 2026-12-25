@@ -137,7 +137,10 @@ function render(){
   const visibleRows=$("#onlyFailures").checked?rows.filter(r=>!r.correct):rows;
   $("#truthBody").replaceChildren(...visibleRows.map(r=>{const row=el("tr",undefined,{class:r.correct?"pass":"fail"});row.append(...[...m.inputs.map(k=>r.inputs[k]),r.expected.join(" · "),r.actual.join(" · "),r.correct?"통과":"불일치"].map(v=>el("td",String(v))));return row;}));
   $("#tableSummary").textContent=visibleRows.length+"개 행 표시 · 불일치 "+(rows.length-passed)+"개";$("#counterexample").disabled=passed===rows.length;
-  $("#vectorList").replaceChildren(...testVectors(circuit,mission).map(v=>{const b=el("button",undefined,{class:"vector","aria-label":v.label+" 입력 적용"});b.append(el("strong",v.label),el("span",m.inputs.map(k=>k+"="+v.inputs[k]).join(" ")),el("span","목표 "+v.expected.join(" · ")+" / 현재 "+v.actual.join(" · ")+" · "+(v.correct?"통과":"불일치")));b.addEventListener("click",()=>applyInputs(v.inputs));return b;}));
+  $("#vectorList").replaceChildren(...testVectors(circuit,mission).map((v,index)=>{const b=el("button",undefined,{class:"vector","aria-label":v.label+" 입력 적용"});b.append(el("strong",v.label),el("span",m.inputs.map(k=>k+"="+v.inputs[k]).join(" ")),el("span","목표 "+v.expected.join(" · ")+" / 현재 "+v.actual.join(" · ")+" · "+(v.correct?"통과":"불일치")));b.addEventListener("click",()=>{
+    applyInputs(v.inputs);
+    $("#vectorList").children[index]?.focus();
+  });return b;}));
   $("#hintList").replaceChildren(...m.hints.slice(0,hintCount).map(h=>el("li",h)));$("#showHint").disabled=hintCount>=m.hints.length;$("#showHint").textContent=hintCount>=m.hints.length?"힌트 "+hintCount+" / "+m.hints.length:"다음 힌트 ("+hintCount+" / "+m.hints.length+")";
   draw(live.values);
 }
