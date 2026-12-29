@@ -170,7 +170,7 @@ $("#removeGate").addEventListener("click",()=>{const next=structuredClone(circui
 $("#reset").addEventListener("click",()=>{commit(initial(mission),{hintCount:0,assisted:false,inputs:startingInputs(mission)});selected="G1";render();$("#status").textContent="초기 회로·입력 · 직접 도전";});
 $("#example").addEventListener("click",()=>{commit(example(mission),{assisted:true});selected="G1";render();$("#status").textContent="예시 회로 · 연습";});
 $("#undo").addEventListener("click",()=>{const previous=history().undo();if(previous){restore(previous);render();$("#status").textContent="편집을 되돌렸습니다.";}});
-$("#saveLocal").addEventListener("click",()=>{
+$("#saveLocal").addEventListener("click",async()=>{
   const stored=readState();
   if(stored.ok){
     const next=copyDraft(snapshot(),mission);
@@ -180,9 +180,12 @@ $("#saveLocal").addEventListener("click",()=>{
         $("#status").textContent="저장을 취소했습니다. 현재 회로는 JSON으로 내보낼 수 있습니다.";
         return;
       }
-      // The other tab may have saved again while this prompt was open.
+      // Read after queued cross-tab updates can reach this document.
+      const target=mission;
+      await new Promise(resolve=>setTimeout(resolve,0));
       const checked=readState();
-      if(!checked.ok||JSON.stringify(checked.state.drafts[mission])!==latest){
+      if(mission!==target||!checked.ok||JSON.stringify(checked.state.drafts[target])!==latest||
+        JSON.stringify(copyDraft(snapshot(),mission))!==JSON.stringify(next)){
         $("#status").textContent="확인하는 동안 초안이 바뀌었습니다. 다시 확인해 주세요.";
         return;
       }

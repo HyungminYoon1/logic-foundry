@@ -2,6 +2,40 @@
 import assert from "node:assert/strict";
 
 export const checks = {
+  async K03(page) {
+    const gate = page.locator("#gateType");
+    const save = page.locator("#saveLocal");
+    const key = "logic-foundry-state-v1";
+    const read = () => page.evaluate(k => localStorage.getItem(k), key);
+    await gate.selectOption("NAND");
+    await save.click();
+    const newest = await read();
+    await gate.selectOption("OR");
+    await save.click();
+    const first = await read();
+    await page.evaluate(k => localStorage.removeItem(k),key);
+    await page.reload();
+    await page.evaluate(([k,old,latest]) => {
+      localStorage.setItem(k,old);
+      // A pending cross-tab update may be visible only on the next task.
+      window.confirm = () => {
+        setTimeout(() => localStorage.setItem(k,latest),0);
+        return true;
+      };
+    },[key,first,newest]);
+    await gate.selectOption("XOR");
+    await save.click();
+    await page.waitForFunction(() => /저장했습니다|확인하는 동안/.test(document.querySelector("#status").textContent));
+    assert.match(await page.innerText("#status"), /확인하는 동안/);
+    assert.equal(await read(),newest);
+    assert.equal(await gate.inputValue(),"XOR");
+    await page.evaluate(() => { window.confirm = () => true; });
+    await save.click();
+    await page.waitForFunction(() => document.querySelector("#status").textContent.includes("저장했습니다"));
+    await page.reload();
+    await page.click("#loadLocal");
+    assert.equal(await gate.inputValue(),"XOR");
+  },
   async H10(page) {
     // Sample the rendered control: native mobile backgrounds may override computed CSS.
     for (const id of ["#mission","#gateType"]) {
