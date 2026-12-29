@@ -2,6 +2,22 @@
 import assert from "node:assert/strict";
 
 export const checks = {
+  async R09(page) {
+    await page.selectOption("#gateType","XOR");
+    await page.click("#saveLocal");
+    const trigger = page.locator("#eraseLocal");
+    for (const escape of [true,false]) {
+      // Touch activation on WebKit can leave focus on the previous control.
+      await trigger.evaluate(el => { document.activeElement.blur(); el.click(); });
+      const dialog = page.locator("dialog[open]");
+      await dialog.waitFor();
+      if (escape) await page.keyboard.press("Escape");
+      else await dialog.getByRole("button",{name:"취소",exact:true}).click();
+      await dialog.waitFor({state:"detached"});
+      assert.equal(await trigger.evaluate(el => document.activeElement === el), true);
+      assert.equal(await page.isEnabled("#loadLocal"),true);
+    }
+  },
   async K03(page) {
     const gate = page.locator("#gateType");
     const save = page.locator("#saveLocal");

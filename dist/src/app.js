@@ -203,6 +203,7 @@ $("#saveLocal").addEventListener("click",async()=>{
 });
 $("#loadLocal").addEventListener("click",()=>{const stored=readState();if(!stored.ok){$("#status").textContent="저장 데이터를 읽을 수 없습니다.";return;}refreshCompletion(stored);const saved=stored.state.drafts[mission];if(!saved){$("#status").textContent="이 과제의 저장 회로가 없습니다.";return;}install(mission,saved);knownDrafts.set(mission,JSON.stringify(saved));$("#status").textContent="저장 회로를 불러왔습니다.";});
 $("#eraseLocal").addEventListener("click", () => {
+  $("#eraseLocal").focus({preventScroll:true});
   const snapshot = readState();
   const count = Object.keys(snapshot.state.drafts).length;
   const wins = Object.keys(snapshot.state.achievements).length;
