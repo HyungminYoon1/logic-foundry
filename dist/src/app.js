@@ -3,7 +3,11 @@ import {expose,tool} from "./ui.js";
 import {FILE_BYTES,copyDraft,exportCircuit,importCircuit,recordCompletion} from "./records.js";
 import {createHistory} from "./history.js";
 import {STATE_KEY,readState,writeState,eraseState} from "./storage.js";
-import {reportProgress,clearProgress} from "./progress.js";
+import {withProgressLock as lock,reportProgress,clearProgress} from "./progress.js";
+
+function withProgressLock(action) {
+  return lock(action, () => { $("#status").textContent = "기기 기록을 갱신하지 못했습니다. 다시 시도하세요."; });
+}
 
 function confirmRemoval(message, remove) {
   if (!window.HTMLDialogElement?.prototype.showModal) {
@@ -36,6 +40,21 @@ let importRequest=0;
 const opened=readState().state;
 const knownDrafts=new Map(Object.entries(opened.drafts).map(([id,draft])=>[id,JSON.stringify(draft)]));
 const drafts=new Map(),solved=new Set(Object.keys(opened.achievements)),missionKeys=Object.keys(missions),histories=new Map();
+// Compare the editor with the last explicit save/load for each visited mission.
+const baselines=new Map(), dirtyMissions=new Set();
+function updateDraftStatus(markClean=false){
+  const edit=JSON.stringify([circuit,inputs]);
+  if(markClean||!baselines.has(mission))baselines.set(mission,edit);
+  if(baselines.get(mission)===edit)dirtyMissions.delete(mission);
+  else dirtyMissions.add(mission);
+  $("#draftStatus").textContent=dirtyMissions.size
+    ? "저장하지 않은 회로 · "+[...dirtyMissions].map(key=>missions[key].name).join(", ") : "";
+}
+window.addEventListener("beforeunload",event=>{
+  if(!dirtyMissions.size)return;
+  event.preventDefault();
+  event.returnValue=true;
+});
 function history(){if(!histories.has(mission))histories.set(mission,createHistory());return histories.get(mission);}
 function snapshot(){return {circuit:structuredClone(circuit),inputs:{...inputs},hintCount,assisted};}
 function startingInputs(key){return Object.fromEntries(missions[key].inputs.map(k=>[k,key==="difference"&&k==="B"?1:0]));}
@@ -113,6 +132,7 @@ window.addEventListener("storage", e => {
 window.addEventListener("focus", () => refreshCompletion());
 window.addEventListener("pageshow", () => refreshCompletion());
 function render(){
+  updateDraftStatus();
   updateEraseButton();
   const m=missions[mission],live=evaluate(circuit,inputs,mission),rows=truthTable(circuit,mission),passed=rows.filter(r=>r.correct).length;
   renderCompletion();
@@ -170,45 +190,50 @@ $("#removeGate").addEventListener("click",()=>{const next=structuredClone(circui
 $("#reset").addEventListener("click",()=>{commit(initial(mission),{hintCount:0,assisted:false,inputs:startingInputs(mission)});selected="G1";render();$("#status").textContent="초기 회로·입력 · 직접 도전";});
 $("#example").addEventListener("click",()=>{commit(example(mission),{assisted:true});selected="G1";render();$("#status").textContent="예시 회로 · 연습";});
 $("#undo").addEventListener("click",()=>{const previous=history().undo();if(previous){restore(previous);render();$("#status").textContent="편집을 되돌렸습니다.";}});
-$("#saveLocal").addEventListener("click",async()=>{
-  const stored=readState();
-  if(stored.ok){
-    const next=copyDraft(snapshot(),mission);
-    const latest=JSON.stringify(stored.state.drafts[mission]);
-    if(latest!==knownDrafts.get(mission)&&latest!==JSON.stringify(next)){
-      if(!confirm("다른 탭에서 이 과제의 초안이 변경되었습니다. 현재 회로로 교체할까요?")){
-        $("#status").textContent="저장을 취소했습니다. 현재 회로는 JSON으로 내보낼 수 있습니다.";
-        return;
-      }
-      // Read after queued cross-tab updates can reach this document.
-      const target=mission;
-      await new Promise(resolve=>setTimeout(resolve,0));
-      const checked=readState();
-      if(mission!==target||!checked.ok||JSON.stringify(checked.state.drafts[target])!==latest||
-        JSON.stringify(copyDraft(snapshot(),mission))!==JSON.stringify(next)){
-        $("#status").textContent="확인하는 동안 초안이 바뀌었습니다. 다시 확인해 주세요.";
-        return;
-      }
-      stored.state=checked.state;
-    }
-    stored.state.drafts[mission]=next;
-    if(writeState(stored.state)){
-      knownDrafts.set(mission,JSON.stringify(next));
-      updateEraseButton();
+$("#saveLocal").addEventListener("click", async () => {
+  const target=mission, next=copyDraft(snapshot(),target), text=JSON.stringify(next);
+  let expected=knownDrafts.get(target), confirmed=false;
+  for(;;){
+    const result=await withProgressLock(()=>{
+      const stored=readState();
+      if(!stored.ok)return {failed:true};
+      const latest=JSON.stringify(stored.state.drafts[target]);
+      if(mission!==target||JSON.stringify(copyDraft(snapshot(),mission))!==text)return {changed:true};
+      if(latest!==expected&&latest!==text)return {conflict:true,latest};
+      stored.state.drafts[target]=next;
+      if(!writeState(stored.state))return {failed:true};
+      knownDrafts.set(target,text);
+      updateDraftStatus(true);
+      updateEraseButton(stored);
       $("#status").textContent="이 과제의 회로를 기기에 저장했습니다.";
+      return {saved:true};
+    });
+    if(!result||result.saved)return;
+    if(result.failed){
+      $("#status").textContent="저장 불가 · 브라우저 저장 설정이나 저장 데이터를 확인하세요.";
       return;
     }
+    if(confirmed||result.changed){
+      $("#status").textContent="확인하는 동안 초안이 바뀌었습니다. 다시 확인해 주세요.";
+      return;
+    }
+    if(!confirm("다른 탭에서 이 과제의 초안이 변경되었습니다. 현재 회로로 교체할까요?")){
+      $("#status").textContent="저장을 취소했습니다. 현재 회로는 JSON으로 내보낼 수 있습니다.";
+      return;
+    }
+    expected=result.latest;
+    confirmed=true;
+    await new Promise(resolve=>setTimeout(resolve,0));
   }
-  $("#status").textContent="저장 불가 · 브라우저 저장 설정이나 저장 데이터를 확인하세요.";
 });
-$("#loadLocal").addEventListener("click",()=>{const stored=readState();if(!stored.ok){$("#status").textContent="저장 데이터를 읽을 수 없습니다.";return;}refreshCompletion(stored);const saved=stored.state.drafts[mission];if(!saved){$("#status").textContent="이 과제의 저장 회로가 없습니다.";return;}install(mission,saved);knownDrafts.set(mission,JSON.stringify(saved));$("#status").textContent="저장 회로를 불러왔습니다.";});
+$("#loadLocal").addEventListener("click",()=>{const stored=readState();if(!stored.ok){$("#status").textContent="저장 데이터를 읽을 수 없습니다.";return;}refreshCompletion(stored);const saved=stored.state.drafts[mission];if(!saved){$("#status").textContent="이 과제의 저장 회로가 없습니다.";return;}install(mission,saved);updateDraftStatus(true);knownDrafts.set(mission,JSON.stringify(saved));$("#status").textContent="저장 회로를 불러왔습니다.";});
 $("#eraseLocal").addEventListener("click", () => {
   $("#eraseLocal").focus({preventScroll:true});
   const snapshot = readState();
   const count = Object.keys(snapshot.state.drafts).length;
   const wins = Object.keys(snapshot.state.achievements).length;
   const message = snapshot.ok ? `저장 회로 ${count}개와 완료 기록 ${wins}개를 모두 지울까요?` : "읽을 수 없는 저장 회로와 기록을 삭제할까요?";
-  confirmRemoval(message, () => {
+  confirmRemoval(message, () => withProgressLock(() => {
     if (JSON.stringify(snapshot) !== JSON.stringify(readState())) {
       $("#status").textContent = "기록이 바뀌어 삭제를 취소했습니다. 다시 확인하세요.";
       return;
@@ -218,10 +243,15 @@ $("#eraseLocal").addEventListener("click", () => {
     const cleared = erased && clearProgress();
     render();
     $("#status").textContent = erased && cleared ? "저장 회로·완료 기록·갤러리 요약을 삭제했습니다." : "삭제 미완료 · 브라우저 저장 설정을 확인하세요.";
-  });
+  }));
 });
 $("#exportCircuit").addEventListener("click",()=>{const text=exportCircuit(mission,circuit),url=URL.createObjectURL(new Blob([text],{type:"application/json"})),a=el("a",undefined,{href:url,download:"logic-foundry-"+mission+".json"});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$("#status").textContent="회로 JSON을 내보냈습니다.";});
-$("#verify").addEventListener("click",verifyMission);
+$("#verify").addEventListener("click",()=>{
+  const target=mission, attempt=JSON.stringify(snapshot());
+  withProgressLock(()=>{
+    if(target===mission&&JSON.stringify(snapshot())===attempt)verifyMission();
+  });
+});
 $("#importCircuit").addEventListener("change",async e=>{
   const request=++importRequest,file=e.target.files?.[0];
   if(!file)return;

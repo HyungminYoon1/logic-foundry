@@ -2,9 +2,44 @@
 import assert from "node:assert/strict";
 
 export const checks = {
+  async U09(page) {
+    const guarded = () => page.evaluate(() => !dispatchEvent(new Event("beforeunload", {cancelable:true})));
+    assert.equal(await guarded(), false);
+    await page.selectOption("#gateType", "XOR");
+    assert.equal(await guarded(), true);
+    await page.click("#saveLocal");
+    await page.getByText("이 과제의 회로를 기기에 저장했습니다.").waitFor();
+    assert.equal(await guarded(), false);
+    await page.selectOption("#gateType", "NAND");
+    await page.selectOption("#mission", "adder");
+    assert.equal(await guarded(), true);
+    await page.selectOption("#mission", "difference");
+    await page.click("#undo");
+    assert.equal(await guarded(), false);
+  },
+  async U03(page) {
+    const other = await page.context().newPage();
+    try {
+      await other.goto(page.url());
+      const tabs = [page, other];
+      await page.selectOption("#gateType", "XOR");
+      await other.selectOption("#mission", "adder");
+      await other.selectOption("#gateType", "NAND");
+      for (const tab of tabs) await tab.focus("#saveLocal");
+      await Promise.all(tabs.map(tab => tab.keyboard.press("Enter")));
+      await Promise.all(tabs.map(tab => tab.getByText("이 과제의 회로를 기기에 저장했습니다.").waitFor()));
+      await page.reload();
+      for (const [mission, gate] of [["difference","XOR"],["adder","NAND"]]) {
+        await page.selectOption("#mission", mission);
+        await page.click("#loadLocal");
+        assert.equal(await page.inputValue("#gateType"), gate);
+      }
+    } finally { await other.close(); }
+  },
   async R09(page) {
     await page.selectOption("#gateType","XOR");
     await page.click("#saveLocal");
+    await page.locator("#eraseLocal:enabled").waitFor();
     const trigger = page.locator("#eraseLocal");
     for (const escape of [true,false]) {
       // Touch activation on WebKit can leave focus on the previous control.
@@ -25,9 +60,11 @@ export const checks = {
     const read = () => page.evaluate(k => localStorage.getItem(k), key);
     await gate.selectOption("NAND");
     await save.click();
+    await page.getByText("이 과제의 회로를 기기에 저장했습니다.").waitFor();
     const newest = await read();
     await gate.selectOption("OR");
     await save.click();
+    await page.getByText("이 과제의 회로를 기기에 저장했습니다.").waitFor();
     const first = await read();
     await page.evaluate(k => localStorage.removeItem(k),key);
     await page.reload();
